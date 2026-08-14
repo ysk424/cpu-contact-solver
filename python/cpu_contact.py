@@ -118,6 +118,12 @@ def _bind(lib: ctypes.CDLL) -> None:
         ctypes.c_int32,
     ]
     lib.cpu_contact_update_static.restype = ctypes.c_int
+    lib.cpu_contact_set_face_uv.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_int32,
+    ]
+    lib.cpu_contact_set_face_uv.restype = ctypes.c_int
     lib.cpu_contact_set_param.argtypes = [
         ctypes.c_void_p,
         ctypes.POINTER(CpuContactParam),

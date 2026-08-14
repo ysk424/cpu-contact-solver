@@ -165,6 +165,118 @@ inline bool svd32(const Mat32 &f, Svd32 &out) {
   return std::isfinite(out.s[0]) && std::isfinite(out.s[1]);
 }
 
+// Closest rotation R mapping rest[4] to curr[4] (both already centred).
+// Kabsch: H = sum rest * curr^T, R = V U^T from SVD(H).
+inline bool kabsch_rotate(const Vec3 rest[4], const Vec3 curr[4], Vec3 *out_cols) {
+  double H[3][3] = {};
+  for (int q = 0; q < 4; ++q) {
+    const double r[3] = {rest[q].x, rest[q].y, rest[q].z};
+    const double c[3] = {curr[q].x, curr[q].y, curr[q].z};
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        H[i][j] += r[i] * c[j];
+      }
+    }
+  }
+  double AtA[3][3] = {};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      for (int k = 0; k < 3; ++k) {
+        AtA[i][j] += H[k][i] * H[k][j];
+      }
+    }
+  }
+  double V[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  double A[3][3];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      A[i][j] = AtA[i][j];
+    }
+  }
+  for (int it = 0; it < 24; ++it) {
+    int p = 0, q = 1;
+    double best = std::abs(A[0][1]);
+    if (std::abs(A[0][2]) > best) {
+      best = std::abs(A[0][2]);
+      p = 0;
+      q = 2;
+    }
+    if (std::abs(A[1][2]) > best) {
+      best = std::abs(A[1][2]);
+      p = 1;
+      q = 2;
+    }
+    if (best < 1.0e-14) {
+      break;
+    }
+    const double app = A[p][p];
+    const double aqq = A[q][q];
+    const double apq = A[p][q];
+    const double tau = (aqq - app) / (2.0 * apq);
+    const double t = (tau >= 0.0 ? 1.0 : -1.0) /
+                     (std::abs(tau) + std::sqrt(1.0 + tau * tau));
+    const double c = 1.0 / std::sqrt(1.0 + t * t);
+    const double s = t * c;
+    const double App = c * c * app - 2.0 * s * c * apq + s * s * aqq;
+    const double Aqq = s * s * app + 2.0 * s * c * apq + c * c * aqq;
+    A[p][p] = App;
+    A[q][q] = Aqq;
+    A[p][q] = A[q][p] = 0.0;
+    for (int r = 0; r < 3; ++r) {
+      if (r == p || r == q) {
+        continue;
+      }
+      const double arp = A[r][p];
+      const double arq = A[r][q];
+      A[r][p] = A[p][r] = c * arp - s * arq;
+      A[r][q] = A[q][r] = s * arp + c * arq;
+    }
+    for (int r = 0; r < 3; ++r) {
+      const double vrp = V[r][p];
+      const double vrq = V[r][q];
+      V[r][p] = c * vrp - s * vrq;
+      V[r][q] = s * vrp + c * vrq;
+    }
+  }
+  double U[3][3] = {};
+  for (int j = 0; j < 3; ++j) {
+    double col[3] = {H[0][0] * V[0][j] + H[0][1] * V[1][j] + H[0][2] * V[2][j],
+                     H[1][0] * V[0][j] + H[1][1] * V[1][j] + H[1][2] * V[2][j],
+                     H[2][0] * V[0][j] + H[2][1] * V[1][j] + H[2][2] * V[2][j]};
+    const double n = std::sqrt(col[0] * col[0] + col[1] * col[1] + col[2] * col[2]);
+    if (n > 1.0e-12) {
+      col[0] /= n;
+      col[1] /= n;
+      col[2] /= n;
+    }
+    U[0][j] = col[0];
+    U[1][j] = col[1];
+    U[2][j] = col[2];
+  }
+  double det = U[0][0] * (U[1][1] * U[2][2] - U[1][2] * U[2][1]) -
+               U[0][1] * (U[1][0] * U[2][2] - U[1][2] * U[2][0]) +
+               U[0][2] * (U[1][0] * U[2][1] - U[1][1] * U[2][0]);
+  const double detV = V[0][0] * (V[1][1] * V[2][2] - V[1][2] * V[2][1]) -
+                      V[0][1] * (V[1][0] * V[2][2] - V[1][2] * V[2][0]) +
+                      V[0][2] * (V[1][0] * V[2][1] - V[1][1] * V[2][0]);
+  if (det * detV < 0.0) {
+    V[0][2] = -V[0][2];
+    V[1][2] = -V[1][2];
+    V[2][2] = -V[2][2];
+  }
+  // R = V U^T
+  for (int j = 0; j < 3; ++j) {
+    out_cols[j] = {V[0][0] * U[j][0] + V[0][1] * U[j][1] + V[0][2] * U[j][2],
+                   V[1][0] * U[j][0] + V[1][1] * U[j][1] + V[1][2] * U[j][2],
+                   V[2][0] * U[j][0] + V[2][1] * U[j][1] + V[2][2] * U[j][2]};
+  }
+  return true;
+}
+
+inline Vec3 rotate_by_cols(const Vec3 cols[3], Vec3 v) {
+  return cols[0] * v.x + cols[1] * v.y + cols[2] * v.z;
+}
+
 // Closest point on triangle abc to p. Returns signed distance along unit n
 // if p's projection is inside; otherwise unsigned distance to the feature.
 inline Vec3 closest_on_triangle(Vec3 p, Vec3 a, Vec3 b, Vec3 c, Vec3 *normal,

@@ -23,6 +23,8 @@ struct HingePre {
   int v[4];
   double w;
   double c[4];
+  Vec3 rest_vec;
+  Vec3 rest_p[4];
 };
 
 struct EdgeRef {
@@ -45,6 +47,7 @@ struct Session {
   std::vector<Vec3> static_n;
   std::vector<int32_t> stitches;
   std::vector<EdgeSpring> edge_springs;
+  std::vector<double> face_uv; /* 6 * n_faces, empty if unused */
   CpuContactParam param{};
   int32_t frame = 0;
   double time = 0.0;

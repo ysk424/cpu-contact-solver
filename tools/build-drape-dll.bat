@@ -15,9 +15,9 @@ if "%VCVARS%"=="" (
 )
 call "%VCVARS%" || exit /b 1
 pushd "%OUT%"
-cl /nologo /O2 /W4 /EHsc /utf-8 /std:c++17 /LD /openmp /DCPU_CONTACT_BUILD /I"%ROOT%\include" /I"%ROOT%\src" /I"%ROOT%\third_party\ppf" "%ROOT%\src\cpu_contact.cpp" "%ROOT%\src\solver.cpp" /Fe:cpu_contact_v02.dll /link /DLL || exit /b 1
-cl /nologo /O2 /W4 /EHsc /utf-8 /std:c++17 /I"%ROOT%\include" "%ROOT%\tests\test_solver.cpp" cpu_contact_v02.lib /Fe:cpu_contact_v02_tests.exe || exit /b 1
-cpu_contact_v02_tests.exe || exit /b 1
+cl /nologo /O2 /W4 /EHsc /utf-8 /std:c++17 /LD /openmp /DCPU_CONTACT_BUILD /I"%ROOT%\include" /I"%ROOT%\src" /I"%ROOT%\third_party\ppf" "%ROOT%\src\cpu_contact.cpp" "%ROOT%\src\solver.cpp" /Fe:cpu_contact_v03.dll /link /DLL || exit /b 1
+cl /nologo /O2 /W4 /EHsc /utf-8 /std:c++17 /I"%ROOT%\include" "%ROOT%\tests\test_solver.cpp" cpu_contact_v03.lib /Fe:cpu_contact_v03_tests.exe || exit /b 1
+cpu_contact_v03_tests.exe || exit /b 1
 popd
-echo built %OUT%\cpu_contact_v02.dll
+echo built %OUT%\cpu_contact_v03.dll
 endlocal

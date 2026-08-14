@@ -212,7 +212,34 @@ void pd_step(Session *s, const std::vector<double> &y, std::vector<double> &x) {
             fp.w * (r.m[2][0] * b0 + r.m[2][1] * b1);
       }
     }
-    // Hinges target 0 (flat rest, rotation invariant).
+    // PPF-style bend: target is rest_vec rotated into the current hinge
+    // frame. A flat rest (rest_vec ≈ 0) keeps the old planar target.
+    for (const HingePre &hp : s->hinge_pre) {
+      Vec3 target = {0.0, 0.0, 0.0};
+      if (length2(hp.rest_vec) > 1.0e-16) {
+        Vec3 cur[4];
+        Vec3 cen = {0.0, 0.0, 0.0};
+        for (int a = 0; a < 4; ++a) {
+          cur[a] = load(x.data(), hp.v[a]);
+          cen += cur[a];
+        }
+        cen = cen * 0.25;
+        for (int a = 0; a < 4; ++a) {
+          cur[a] = cur[a] - cen;
+        }
+        Vec3 R[3];
+        if (kabsch_rotate(hp.rest_p, cur, R)) {
+          target = rotate_by_cols(R, hp.rest_vec);
+        }
+      }
+      for (int a = 0; a < 4; ++a) {
+        const int va = hp.v[a];
+        const double w = hp.w * hp.c[a];
+        bx[static_cast<size_t>(va)] += w * target.x;
+        by[static_cast<size_t>(va)] += w * target.y;
+        bz[static_cast<size_t>(va)] += w * target.z;
+      }
+    }
     std::vector<double> xx(static_cast<size_t>(n));
     std::vector<double> xy(static_cast<size_t>(n));
     std::vector<double> xz(static_cast<size_t>(n));
@@ -593,13 +620,36 @@ void rebuild_topology(Session *s) {
     if (!(area > 1.0e-16)) {
       continue;
     }
-    const Vec3 t1 = normalize(e1);
-    const Vec3 t2 = normalize(cross(nrm, e1));
-    const double r1x = length(e1);
-    const double r2x = dot(e2, t1);
-    const double r2y = dot(e2, t2);
+    // PPF compute_inv_rest: 3D edges in the tangent plane, then optional
+    // UV rotation (orientation only; lengths stay 3D so F ≈ I at rest).
+    const Vec3 t0 = normalize(e1);
+    const Vec3 t1 = normalize(cross(nrm, e1));
+    double d00 = dot(t0, e1);
+    double d01 = dot(t0, e2);
+    double d10 = dot(t1, e1);
+    double d11 = dot(t1, e2);
+    const size_t uvo = static_cast<size_t>(t) * 6;
+    if (s->face_uv.size() >= uvo + 6) {
+      const double pu = s->face_uv[uvo + 0];
+      const double pv = s->face_uv[uvo + 1];
+      const double du = s->face_uv[uvo + 2] - pu;
+      const double dv = s->face_uv[uvo + 3] - pv;
+      const double lu = std::sqrt(du * du + dv * dv);
+      if (lu > 1.0e-12) {
+        const double cx = du / lu;
+        const double sx = dv / lu;
+        const double n00 = cx * d00 - sx * d10;
+        const double n01 = cx * d01 - sx * d11;
+        const double n10 = sx * d00 + cx * d10;
+        const double n11 = sx * d01 + cx * d11;
+        d00 = n00;
+        d01 = n01;
+        d10 = n10;
+        d11 = n11;
+      }
+    }
     double inv[2][2];
-    if (!invert2(r1x, r2x, 0.0, r2y, inv)) {
+    if (!invert2(d00, d01, d10, d11, inv)) {
       continue;
     }
     FacePre fp{};
@@ -689,6 +739,16 @@ void rebuild_topology(Session *s) {
     hp.c[3] = cl;
     const double hinge_area = 0.5 * scale;
     hp.w = s->param.bend / std::max(hinge_area, 1.0e-12);
+    const Vec3 rp[4] = {edge, {0.0, 0.0, 0.0}, to_k, to_l};
+    Vec3 centroid = {0.0, 0.0, 0.0};
+    for (int q = 0; q < 4; ++q) {
+      centroid += rp[q];
+    }
+    centroid = centroid * 0.25;
+    hp.rest_vec = edge * ci + to_k * ck + to_l * cl;
+    for (int q = 0; q < 4; ++q) {
+      hp.rest_p[q] = rp[q] - centroid;
+    }
     if (std::isfinite(hp.w) && hp.w > 0.0) {
       s->hinge_pre.push_back(hp);
     }

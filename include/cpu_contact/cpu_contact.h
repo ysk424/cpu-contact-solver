@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #define CPU_CONTACT_VERSION_MAJOR 0
-#define CPU_CONTACT_VERSION_MINOR 2
+#define CPU_CONTACT_VERSION_MINOR 3
 #define CPU_CONTACT_VERSION_PATCH 0
 
 enum {
@@ -117,6 +117,12 @@ CPU_CONTACT_API int cpu_contact_set_edge_springs(
 /* Replace STATIC vertex positions. n_verts must match add_static. Faces stay. */
 CPU_CONTACT_API int cpu_contact_update_static(
     CpuContact *solver, const double *verts, int32_t n_verts);
+
+/* Optional per-face UV (3 corners * 2). n_faces must match the SHELL.
+ * Used only to rotate the PPF rest frame (anisotropy axes). Metric rest
+ * stays the 3D tangent edges, so F ≈ I at add_shell. */ 
+CPU_CONTACT_API int cpu_contact_set_face_uv(
+    CpuContact *solver, const double *uv, int32_t n_faces);
 
 CPU_CONTACT_API int cpu_contact_set_param(
     CpuContact *solver, const CpuContactParam *param);

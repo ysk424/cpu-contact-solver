@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "0.2.0";
+constexpr char kVersion[] = "0.3.0";
 
 ccs::Session *as(CpuContact *solver) {
   return reinterpret_cast<ccs::Session *>(solver);
@@ -125,6 +125,8 @@ int cpu_contact_add_shell(CpuContact *solver, const double *verts,
   s->curr = s->rest;
   s->prev = s->rest;
   s->stitches.clear();
+  s->edge_springs.clear();
+  s->face_uv.clear();
   s->lhs_valid = false;
   s->static_n.clear();
   ccs::rebuild_topology(s);
@@ -232,6 +234,34 @@ int cpu_contact_set_edge_springs(CpuContact *solver, const int32_t *pairs,
     s->edge_springs.push_back(ccs::EdgeSpring{i, j, l0});
   }
   s->lhs_valid = false;
+  ccs::clear_error(s);
+  return CPU_CONTACT_OK;
+}
+
+int cpu_contact_set_face_uv(CpuContact *solver, const double *uv,
+                            int32_t n_faces) {
+  ccs::Session *s = as(solver);
+  if (s == nullptr) {
+    return CPU_CONTACT_ERR_ARG;
+  }
+  const int32_t have = static_cast<int32_t>(s->faces.size() / 3);
+  if (have == 0) {
+    ccs::fail(s, "add_shell before set_face_uv");
+    return CPU_CONTACT_ERR_STATE;
+  }
+  if (n_faces != have || uv == nullptr) {
+    ccs::fail(s, "face UV count must match SHELL faces");
+    return CPU_CONTACT_ERR_ARG;
+  }
+  for (int32_t i = 0; i < n_faces * 6; ++i) {
+    if (!std::isfinite(uv[i])) {
+      ccs::fail(s, "face UV must be finite");
+      return CPU_CONTACT_ERR_ARG;
+    }
+  }
+  s->face_uv.assign(uv, uv + static_cast<size_t>(n_faces) * 6);
+  s->lhs_valid = false;
+  ccs::rebuild_topology(s);
   ccs::clear_error(s);
   return CPU_CONTACT_OK;
 }
