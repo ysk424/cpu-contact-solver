@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "0.1.0";
+constexpr char kVersion[] = "0.2.0";
 
 ccs::Session *as(CpuContact *solver) {
   return reinterpret_cast<ccs::Session *>(solver);
@@ -186,6 +186,65 @@ int cpu_contact_set_stitches(CpuContact *solver, const int32_t *pairs,
   return CPU_CONTACT_OK;
 }
 
+int cpu_contact_set_edge_springs(CpuContact *solver, const int32_t *pairs,
+                                 const double *rest_lengths, int32_t n_springs) {
+  ccs::Session *s = as(solver);
+  if (s == nullptr) {
+    return CPU_CONTACT_ERR_ARG;
+  }
+  if (s->curr.empty()) {
+    ccs::fail(s, "add_shell before set_edge_springs");
+    return CPU_CONTACT_ERR_STATE;
+  }
+  if (n_springs < 0) {
+    ccs::fail(s, "spring count must be >= 0");
+    return CPU_CONTACT_ERR_ARG;
+  }
+  if (n_springs == 0) {
+    s->edge_springs.clear();
+    s->lhs_valid = false;
+    ccs::clear_error(s);
+    return CPU_CONTACT_OK;
+  }
+  if (pairs == nullptr || rest_lengths == nullptr) {
+    ccs::fail(s, "edge spring pointers are null");
+    return CPU_CONTACT_ERR_ARG;
+  }
+  const int32_t n_verts = static_cast<int32_t>(s->curr.size() / 3);
+  s->edge_springs.clear();
+  s->edge_springs.reserve(static_cast<size_t>(n_springs));
+  for (int32_t p = 0; p < n_springs; ++p) {
+    const int32_t i = pairs[2 * p];
+    const int32_t j = pairs[2 * p + 1];
+    if (i < 0 || j < 0 || i >= n_verts || j >= n_verts || i == j) {
+      ccs::fail(s, "edge spring index out of range");
+      return CPU_CONTACT_ERR_ARG;
+    }
+    double l0 = rest_lengths[p];
+    if (!(l0 > 0.0)) {
+      const ccs::Vec3 a = ccs::load(s->curr.data(), i);
+      const ccs::Vec3 b = ccs::load(s->curr.data(), j);
+      l0 = ccs::length(b - a);
+    }
+    if (!(l0 > 0.0) || !std::isfinite(l0)) {
+      continue;
+    }
+    s->edge_springs.push_back(ccs::EdgeSpring{i, j, l0});
+  }
+  s->lhs_valid = false;
+  ccs::clear_error(s);
+  return CPU_CONTACT_OK;
+}
+
+int cpu_contact_update_static(CpuContact *solver, const double *verts,
+                              int32_t n_verts) {
+  ccs::Session *s = as(solver);
+  if (s == nullptr) {
+    return CPU_CONTACT_ERR_ARG;
+  }
+  return ccs::update_static(s, verts, n_verts);
+}
+
 int cpu_contact_set_param(CpuContact *solver, const CpuContactParam *param) {
   ccs::Session *s = as(solver);
   if (s == nullptr || param == nullptr) {
@@ -296,6 +355,11 @@ int32_t cpu_contact_n_static_faces(const CpuContact *solver) {
 int32_t cpu_contact_n_stitches(const CpuContact *solver) {
   const ccs::Session *s = as(solver);
   return s ? static_cast<int32_t>(s->stitches.size() / 2) : 0;
+}
+
+int32_t cpu_contact_n_edge_springs(const CpuContact *solver) {
+  const ccs::Session *s = as(solver);
+  return s ? static_cast<int32_t>(s->edge_springs.size()) : 0;
 }
 
 int32_t cpu_contact_frame(const CpuContact *solver) {

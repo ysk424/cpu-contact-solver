@@ -176,6 +176,23 @@ void pd_step(Session *s, const std::vector<double> &y, std::vector<double> &x) {
       by[static_cast<size_t>(i)] = m * y[static_cast<size_t>(3 * i + 1)];
       bz[static_cast<size_t>(i)] = m * y[static_cast<size_t>(3 * i + 2)];
     }
+    const double k_spring = std::max(s->param.stitch_stiffness, 0.0);
+    for (const EdgeSpring &es : s->edge_springs) {
+      const Vec3 xi = load(x.data(), es.i);
+      const Vec3 xj = load(x.data(), es.j);
+      const Vec3 dlt = xj - xi;
+      const double len = length(dlt);
+      if (len < 1.0e-12 || !(es.l0 > 0.0)) {
+        continue;
+      }
+      const Vec3 d = dlt * (es.l0 / len);
+      bx[static_cast<size_t>(es.i)] -= k_spring * d.x;
+      by[static_cast<size_t>(es.i)] -= k_spring * d.y;
+      bz[static_cast<size_t>(es.i)] -= k_spring * d.z;
+      bx[static_cast<size_t>(es.j)] += k_spring * d.x;
+      by[static_cast<size_t>(es.j)] += k_spring * d.y;
+      bz[static_cast<size_t>(es.j)] += k_spring * d.z;
+    }
     for (const FacePre &fp : s->face_pre) {
       Mat32 f{};
       double smax = 1.0;
@@ -244,9 +261,9 @@ void build_tri_grid(const double *verts, const int32_t *faces, int32_t n_faces,
   }
 }
 
-void orient_static(Session *s) {
+void orient_static(Session *s, bool force = false) {
   const int32_t nsf = static_cast<int32_t>(s->static_faces.size() / 3);
-  if (static_cast<int32_t>(s->static_n.size()) == nsf && nsf > 0) {
+  if (!force && static_cast<int32_t>(s->static_n.size()) == nsf && nsf > 0) {
     return;
   }
   s->static_n.clear();
@@ -720,6 +737,12 @@ void rebuild_lhs(Session *s) {
     trips.push_back(Triplet{i, j, -k});
     trips.push_back(Triplet{j, i, -k});
   }
+  for (const EdgeSpring &es : s->edge_springs) {
+    trips.push_back(Triplet{es.i, es.i, k});
+    trips.push_back(Triplet{es.j, es.j, k});
+    trips.push_back(Triplet{es.i, es.j, -k});
+    trips.push_back(Triplet{es.j, es.i, -k});
+  }
   s->lhs.build(n, std::move(trips));
   s->lhs_valid = (n > 0);
   s->lhs_dt = s->param.dt;
@@ -837,7 +860,9 @@ int step_frames(Session *s, int32_t n_frames, CpuContactReport *report) {
     project_strain(s, x_try);
     contact_project(s, x_try);
     const int32_t n1 = count_intersections(s, x_try.data());
-    if (n1 > n0) {
+    // Clean start: refuse a new intersection. Already-intersecting
+    // garments (worn clothes) still advance after contact.
+    if (n0 == 0 && n1 > 0) {
       rejected += 1;
       continue;
     }
@@ -855,6 +880,28 @@ int step_frames(Session *s, int32_t n_frames, CpuContactReport *report) {
     report->time = s->time;
     report->max_strain = measure_max_strain(s, s->curr.data());
   }
+  clear_error(s);
+  return CPU_CONTACT_OK;
+}
+
+int update_static(Session *s, const double *verts, int32_t n_verts) {
+  if (s->static_verts.empty()) {
+    fail(s, "add_static before update_static");
+    return CPU_CONTACT_ERR_STATE;
+  }
+  const int32_t have = static_cast<int32_t>(s->static_verts.size() / 3);
+  if (n_verts != have || verts == nullptr) {
+    fail(s, "update_static vert count must match add_static");
+    return CPU_CONTACT_ERR_ARG;
+  }
+  for (int32_t i = 0; i < n_verts * 3; ++i) {
+    if (!std::isfinite(verts[i])) {
+      fail(s, "update_static verts must be finite");
+      return CPU_CONTACT_ERR_ARG;
+    }
+  }
+  s->static_verts.assign(verts, verts + static_cast<size_t>(n_verts) * 3);
+  orient_static(s, true);
   clear_error(s);
   return CPU_CONTACT_OK;
 }

@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #define CPU_CONTACT_VERSION_MAJOR 0
-#define CPU_CONTACT_VERSION_MINOR 1
+#define CPU_CONTACT_VERSION_MINOR 2
 #define CPU_CONTACT_VERSION_PATCH 0
 
 enum {
@@ -101,9 +101,22 @@ CPU_CONTACT_API int cpu_contact_add_static(
     const int32_t *faces,
     int32_t n_faces);
 
-/* 1:1 stitches into the concatenated SHELL vertex list. Replaces previous. */
+/* 1:1 stitches into the concatenated SHELL vertex list. Replaces previous.
+ * Rest length is 0 (coincidence). */
 CPU_CONTACT_API int cpu_contact_set_stitches(
     CpuContact *solver, const int32_t *pairs, int32_t n_pairs);
+
+/* Welded-seam springs. pairs: n*2 indices, rest_lengths: n.
+ * Replaces previous edge springs. rest_length <= 0 uses the current length. */
+CPU_CONTACT_API int cpu_contact_set_edge_springs(
+    CpuContact *solver,
+    const int32_t *pairs,
+    const double *rest_lengths,
+    int32_t n_springs);
+
+/* Replace STATIC vertex positions. n_verts must match add_static. Faces stay. */
+CPU_CONTACT_API int cpu_contact_update_static(
+    CpuContact *solver, const double *verts, int32_t n_verts);
 
 CPU_CONTACT_API int cpu_contact_set_param(
     CpuContact *solver, const CpuContactParam *param);
@@ -126,6 +139,7 @@ CPU_CONTACT_API int32_t cpu_contact_n_faces(const CpuContact *solver);
 CPU_CONTACT_API int32_t cpu_contact_n_static_verts(const CpuContact *solver);
 CPU_CONTACT_API int32_t cpu_contact_n_static_faces(const CpuContact *solver);
 CPU_CONTACT_API int32_t cpu_contact_n_stitches(const CpuContact *solver);
+CPU_CONTACT_API int32_t cpu_contact_n_edge_springs(const CpuContact *solver);
 CPU_CONTACT_API int32_t cpu_contact_frame(const CpuContact *solver);
 CPU_CONTACT_API double cpu_contact_time(const CpuContact *solver);
 

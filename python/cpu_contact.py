@@ -105,6 +105,19 @@ def _bind(lib: ctypes.CDLL) -> None:
         ctypes.c_int32,
     ]
     lib.cpu_contact_set_stitches.restype = ctypes.c_int
+    lib.cpu_contact_set_edge_springs.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_int32,
+    ]
+    lib.cpu_contact_set_edge_springs.restype = ctypes.c_int
+    lib.cpu_contact_update_static.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_int32,
+    ]
+    lib.cpu_contact_update_static.restype = ctypes.c_int
     lib.cpu_contact_set_param.argtypes = [
         ctypes.c_void_p,
         ctypes.POINTER(CpuContactParam),
@@ -128,6 +141,8 @@ def _bind(lib: ctypes.CDLL) -> None:
     lib.cpu_contact_max_strain.restype = ctypes.c_double
     lib.cpu_contact_n_verts.argtypes = [ctypes.c_void_p]
     lib.cpu_contact_n_verts.restype = ctypes.c_int32
+    lib.cpu_contact_n_edge_springs.argtypes = [ctypes.c_void_p]
+    lib.cpu_contact_n_edge_springs.restype = ctypes.c_int32
     lib.cpu_contact_param_default.argtypes = [ctypes.POINTER(CpuContactParam)]
     lib.cpu_contact_param_default.restype = ctypes.c_int
     lib.cpu_contact_last_error.argtypes = [ctypes.c_void_p]

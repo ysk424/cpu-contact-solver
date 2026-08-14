@@ -141,6 +141,51 @@ int main() {
     cpu_contact_destroy(s);
   }
 
+  {
+    CpuContact *s = cpu_contact_create();
+    const double verts[] = {0, 0, 0, 0.2, 0, 0, 0, 0, 0.2};
+    const int32_t faces[] = {0, 1, 2};
+    expect(cpu_contact_add_shell(s, verts, 3, faces, 1) == CPU_CONTACT_OK,
+           "spring shell");
+    const int32_t pair[] = {0, 1};
+    const double rest[] = {0.10};
+    expect(cpu_contact_set_edge_springs(s, pair, rest, 1) == CPU_CONTACT_OK,
+           "edge spring");
+    expect(cpu_contact_n_edge_springs(s) == 1, "n springs");
+    CpuContactParam p{};
+    cpu_contact_param_default(&p);
+    p.gravity[0] = p.gravity[1] = p.gravity[2] = 0.0;
+    p.stitch_stiffness = 800.0;
+    p.young_modulus = 5.0;
+    p.bend = 0.0;
+    cpu_contact_set_param(s, &p);
+    const double before = dist(verts, verts + 3);
+    CpuContactReport r{};
+    expect(cpu_contact_step(s, 20, &r) == CPU_CONTACT_OK, "step spring");
+    double out[9];
+    cpu_contact_fetch(s, out, 3);
+    const double after = dist(out, out + 3);
+    expect(after < before, "spring shortened");
+    expect(std::fabs(after - 0.10) < 0.04, "spring near rest");
+    cpu_contact_destroy(s);
+  }
+
+  {
+    CpuContact *s = cpu_contact_create();
+    const double cloth[] = {0, 0.3, 0, 0.1, 0.3, 0, 0, 0.3, 0.1};
+    const int32_t cf[] = {0, 1, 2};
+    const double body[] = {-1, 0, -1, 1, 0, -1, 0, 0, 1};
+    const int32_t bf[] = {0, 1, 2};
+    cpu_contact_add_shell(s, cloth, 3, cf, 1);
+    cpu_contact_add_static(s, body, 3, bf, 1);
+    const double body2[] = {-1, 0.05, -1, 1, 0.05, -1, 0, 0.05, 1};
+    expect(cpu_contact_update_static(s, body2, 3) == CPU_CONTACT_OK,
+           "update_static");
+    expect(cpu_contact_update_static(s, body2, 2) == CPU_CONTACT_ERR_ARG,
+           "update count mismatch");
+    cpu_contact_destroy(s);
+  }
+
   std::printf("ok\n");
   return 0;
 }

@@ -30,6 +30,11 @@ struct EdgeRef {
   int32_t face;
 };
 
+struct EdgeSpring {
+  int32_t i, j;
+  double l0;
+};
+
 struct Session {
   std::vector<double> rest;
   std::vector<double> curr;
@@ -39,6 +44,7 @@ struct Session {
   std::vector<int32_t> static_faces;
   std::vector<Vec3> static_n;
   std::vector<int32_t> stitches;
+  std::vector<EdgeSpring> edge_springs;
   CpuContactParam param{};
   int32_t frame = 0;
   double time = 0.0;
@@ -63,6 +69,7 @@ int add_mesh(std::vector<double> &verts, std::vector<int32_t> &faces,
 
 void rebuild_topology(Session *s);
 void rebuild_lhs(Session *s);
+int update_static(Session *s, const double *verts, int32_t n_verts);
 
 int step_frames(Session *s, int32_t n_frames, CpuContactReport *report);
 int32_t count_intersections(const Session *s, const double *shell_xyz);
