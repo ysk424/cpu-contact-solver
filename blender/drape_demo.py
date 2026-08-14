@@ -302,10 +302,6 @@ def run():
         space.region_3d.view_rotation = (0.72, 0.22, 0.28, 0.59)
         break
 
-    out_blend = ROOT / "demos" / "drape_demo.blend"
-    out_blend.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=str(out_blend), copy=True)
-    report["blend"] = str(out_blend)
     report["scene"] = SCENE_NAME
     return report
 
