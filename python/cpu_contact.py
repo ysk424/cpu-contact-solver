@@ -51,12 +51,18 @@ def _add_dll_dir(folder: Path) -> None:
 
 
 def load(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
+    if path is not None:
+        candidate = Path(path)
+        if not candidate.is_file():
+            raise FileNotFoundError(str(candidate))
+        _add_dll_dir(candidate.resolve().parent)
+        lib = ctypes.CDLL(str(candidate))
+        _bind(lib)
+        return lib
     candidates: list[Path] = []
     env = os.environ.get("CPU_CONTACT_DLL", "").strip()
     if env:
         candidates.append(Path(env))
-    if path:
-        candidates.insert(0, Path(path))
     here = Path(__file__).resolve().parent.parent
     for folder in (here / "build", here / "build" / "Release"):
         for name in ("cpu_contact.dll", "libcpu_contact.so", "libcpu_contact.dylib"):

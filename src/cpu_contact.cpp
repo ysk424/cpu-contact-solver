@@ -126,6 +126,7 @@ int cpu_contact_add_shell(CpuContact *solver, const double *verts,
   s->prev = s->rest;
   s->stitches.clear();
   s->lhs_valid = false;
+  s->static_n.clear();
   ccs::rebuild_topology(s);
   ccs::clear_error(s);
   return CPU_CONTACT_OK;
@@ -143,6 +144,7 @@ int cpu_contact_add_static(CpuContact *solver, const double *verts,
   if (rc != CPU_CONTACT_OK) {
     return rc;
   }
+  s->static_n.clear();
   ccs::clear_error(s);
   return CPU_CONTACT_OK;
 }

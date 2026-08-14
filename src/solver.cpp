@@ -114,6 +114,8 @@ void arap_target(const Mat32 &f, Mat32 *r) {
   }
 }
 
+void contact_project(Session *s, std::vector<double> &xyz);
+
 void project_strain(Session *s, std::vector<double> &xyz) {
   if (!(s->param.strain_limit > 0.0) || s->face_pre.empty()) {
     return;
@@ -210,10 +212,14 @@ void pd_step(Session *s, const std::vector<double> &y, std::vector<double> &x) {
       x[static_cast<size_t>(3 * i + 1)] = xy[static_cast<size_t>(i)];
       x[static_cast<size_t>(3 * i + 2)] = xz[static_cast<size_t>(i)];
     }
+    if ((it + 1) % 4 == 0) {
+      contact_project(s, x);
+    }
   }
   for (int pass = 0; pass < 3; ++pass) {
     project_strain(s, x);
   }
+  contact_project(s, x);
 }
 
 void build_tri_grid(const double *verts, const int32_t *faces, int32_t n_faces,
@@ -239,19 +245,22 @@ void build_tri_grid(const double *verts, const int32_t *faces, int32_t n_faces,
 }
 
 void orient_static(Session *s) {
-  s->static_n.clear();
   const int32_t nsf = static_cast<int32_t>(s->static_faces.size() / 3);
+  if (static_cast<int32_t>(s->static_n.size()) == nsf && nsf > 0) {
+    return;
+  }
+  s->static_n.clear();
   if (nsf == 0) {
     return;
   }
   Vec3 com = {0.0, 0.0, 0.0};
-  const int32_t nv = static_cast<int32_t>(s->curr.size() / 3);
+  const int32_t nv = static_cast<int32_t>(s->rest.size() / 3);
   if (nv == 0) {
     s->static_n.assign(static_cast<size_t>(nsf), {0.0, 1.0, 0.0});
     return;
   }
   for (int32_t i = 0; i < nv; ++i) {
-    com += load(s->curr.data(), i);
+    com += load(s->rest.data(), i);
   }
   com = com * (1.0 / static_cast<double>(nv));
   s->static_n.resize(static_cast<size_t>(nsf));
@@ -744,6 +753,11 @@ int32_t count_intersections(const Session *s, const double *shell_xyz) {
       double sdc = 0.0;
       const Vec3 q = closest_on_triangle(p, a, b, c, &nn, &sdc);
       const double dist = length(p - q);
+      const double near = std::max(4.0 * std::max(s->param.contact_gap, 1.0e-4),
+                                   1.0e-3);
+      if (dist > near) {
+        continue;
+      }
       if (std::abs(std::abs(sd) - dist) <= 1.0e-8 * std::max(1.0, dist)) {
         count += 1;
       }
@@ -804,6 +818,7 @@ int step_frames(Session *s, int32_t n_frames, CpuContactReport *report) {
     std::vector<double> x_try = x_pd;
     int32_t n_try = count_intersections(s, x_try.data());
     if (n_try > n0) {
+      x_try = s->curr;
       double lo = 0.0;
       double hi = 1.0;
       std::vector<double> mid;

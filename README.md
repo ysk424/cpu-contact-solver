@@ -29,3 +29,16 @@ create → add_shell → add_static? → set_stitches? → set_param → step �
 ```
 
 単位はメートル。デフォルト重力は `(0, -9.8, 0)`（PPF 例と同じ Y-up）。
+Blender デモは Z-up なので重力を `(0, 0, -9.8)` にしている。
+
+## Blender 可視化
+
+ZIP 用の `build_windows_Release_x64_vc17_Release\\bin\\blender.exe` は使わない。
+デモは `blender/drape_demo.py`。球の上にシートを落とし、シェイプキーで再生する。
+
+```
+シーン CpuContactDemo
+ファイル demos/drape_demo.blend
+```
+
+元の `Scene`（衣装など）は残してある。タイムライン 1–57 で落下〜ドレープ。
