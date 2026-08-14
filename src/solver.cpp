@@ -291,7 +291,6 @@ void combined_mesh(const Session *s, const double *shell_xyz,
 void contact_project(Session *s, std::vector<double> &xyz) {
   const int32_t n_shell = static_cast<int32_t>(xyz.size() / 3);
   const int32_t n_sf = static_cast<int32_t>(s->faces.size() / 3);
-  const int32_t n_tf = static_cast<int32_t>(s->static_faces.size() / 3);
   if (n_shell == 0) {
     return;
   }
@@ -418,8 +417,6 @@ void contact_project(Session *s, std::vector<double> &xyz) {
     }
   }
 
-  (void)n_sf;
-  (void)n_tf;
   for (int32_t i = 0; i < n_shell; ++i) {
     if (cnt[static_cast<size_t>(i)] == 0) {
       continue;
