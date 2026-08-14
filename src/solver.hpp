@@ -43,6 +43,7 @@ struct Session {
   std::vector<double> prev;
   std::vector<int32_t> faces;
   std::vector<double> static_verts;
+  std::vector<double> static_prev;
   std::vector<int32_t> static_faces;
   std::vector<Vec3> static_n;
   std::vector<int32_t> stitches;
@@ -61,6 +62,8 @@ struct Session {
   SpMat lhs;
   bool lhs_valid = false;
   double lhs_dt = -1.0;
+  bool static_moved = false;
+  bool carry_pending = false;
 };
 
 void fail(Session *s, const char *message);

@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "0.3.0";
+constexpr char kVersion[] = "0.3.3";
 
 ccs::Session *as(CpuContact *solver) {
   return reinterpret_cast<ccs::Session *>(solver);
@@ -87,6 +87,7 @@ int cpu_contact_param_default(CpuContactParam *param) {
   param->gravity[0] = 0.0;
   param->gravity[1] = -9.8;
   param->gravity[2] = 0.0;
+  param->contact_self = 1;
   return CPU_CONTACT_OK;
 }
 
@@ -147,6 +148,7 @@ int cpu_contact_add_static(CpuContact *solver, const double *verts,
     return rc;
   }
   s->static_n.clear();
+  s->static_prev = s->static_verts;
   ccs::clear_error(s);
   return CPU_CONTACT_OK;
 }

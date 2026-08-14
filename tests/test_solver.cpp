@@ -186,6 +186,92 @@ int main() {
     cpu_contact_destroy(s);
   }
 
+  {
+    // Cloth tetra surrounding a smaller body tetra (worn-garment COM).
+    // Contact must push outward, not suck the cloth into the body.
+    CpuContact *s = cpu_contact_create();
+    const double cloth[] = {0.14, 0.14, 0.14, 0.14, -0.14, -0.14, -0.14, 0.14,
+                            -0.14, -0.14, -0.14, 0.14};
+    const int32_t cf[] = {0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2};
+    const double body[] = {0.15, 0.15, 0.15, 0.15, -0.15, -0.15,
+                           -0.15, 0.15, -0.15, -0.15, -0.15, 0.15};
+    const int32_t bf[] = {0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2};
+    expect(cpu_contact_add_shell(s, cloth, 4, cf, 4) == CPU_CONTACT_OK,
+           "wrap shell");
+    expect(cpu_contact_add_static(s, body, 4, bf, 4) == CPU_CONTACT_OK,
+           "wrap static");
+    CpuContactParam p{};
+    cpu_contact_param_default(&p);
+    p.gravity[0] = p.gravity[1] = p.gravity[2] = 0.0;
+    p.contact_gap = 0.01;
+    p.contact_self = 0;
+    p.air_drag = 4.0;
+    p.max_iters = 12;
+    p.bend = 0.0;
+    expect(cpu_contact_set_param(s, &p) == CPU_CONTACT_OK, "wrap param");
+    CpuContactReport r{};
+    expect(cpu_contact_step(s, 8, &r) == CPU_CONTACT_OK, "wrap step");
+    double out[12];
+    expect(cpu_contact_fetch(s, out, 4) == CPU_CONTACT_OK, "wrap fetch");
+    std::printf("wrap isect=%d strain=%.4f adv=%d rej=%d\n",
+                r.intersection_count, r.max_strain, r.frames_advanced,
+                r.frames_rejected);
+    for (int i = 0; i < 4; ++i) {
+      const double r0 = std::sqrt(cloth[3 * i] * cloth[3 * i] +
+                                  cloth[3 * i + 1] * cloth[3 * i + 1] +
+                                  cloth[3 * i + 2] * cloth[3 * i + 2]);
+      const double r1 = std::sqrt(out[3 * i] * out[3 * i] +
+                                  out[3 * i + 1] * out[3 * i + 1] +
+                                  out[3 * i + 2] * out[3 * i + 2]);
+      std::printf("wrap v%d r0=%.4f r1=%.4f xyz=(%.3f %.3f %.3f)\n", i, r0, r1,
+                  out[3 * i], out[3 * i + 1], out[3 * i + 2]);
+      expect(r1 + 1.0e-4 >= r0 * 0.85, "not sucked inward");
+    }
+    cpu_contact_destroy(s);
+  }
+
+  {
+    // Nearby cloth must inherit STATIC motion (follow), not stay behind.
+    CpuContact *s = cpu_contact_create();
+    const double cloth[] = {-0.05, 0.004, -0.05, 0.05, 0.004, -0.05, 0.0,
+                            0.004, 0.05};
+    const int32_t cf[] = {0, 1, 2};
+    const double body0[] = {-1, 0, -1, 1, 0, -1, 0, 0, 1};
+    const int32_t bf[] = {0, 1, 2};
+    expect(cpu_contact_add_shell(s, cloth, 3, cf, 1) == CPU_CONTACT_OK,
+           "follow shell");
+    expect(cpu_contact_add_static(s, body0, 3, bf, 1) == CPU_CONTACT_OK,
+           "follow static");
+    CpuContactParam p{};
+    cpu_contact_param_default(&p);
+    p.gravity[0] = p.gravity[1] = p.gravity[2] = 0.0;
+    p.contact_gap = 0.002;
+    p.contact_self = 0;
+    p.air_drag = 2.0;
+    p.max_iters = 8;
+    p.bend = 0.0;
+    expect(cpu_contact_set_param(s, &p) == CPU_CONTACT_OK, "follow param");
+    CpuContactReport r{};
+    expect(cpu_contact_step(s, 1, &r) == CPU_CONTACT_OK, "follow settle");
+    double mid[9];
+    cpu_contact_fetch(s, mid, 3);
+    std::printf("follow settle y=%.4f %.4f %.4f isect=%d\n", mid[1], mid[4],
+                mid[7], r.intersection_count);
+    const double body1[] = {-1, 0.01, -1, 1, 0.01, -1, 0, 0.01, 1};
+    expect(cpu_contact_update_static(s, body1, 3) == CPU_CONTACT_OK,
+           "follow lift");
+    expect(cpu_contact_step(s, 1, &r) == CPU_CONTACT_OK, "follow step");
+    double out[9];
+    expect(cpu_contact_fetch(s, out, 3) == CPU_CONTACT_OK, "follow fetch");
+    std::printf("follow after y=%.4f %.4f %.4f isect=%d adv=%d rej=%d\n", out[1],
+                out[4], out[7], r.intersection_count, r.frames_advanced,
+                r.frames_rejected);
+    for (int i = 0; i < 3; ++i) {
+      expect(out[3 * i + 1] > 0.007, "cloth followed lift");
+    }
+    cpu_contact_destroy(s);
+  }
+
   std::printf("ok\n");
   return 0;
 }

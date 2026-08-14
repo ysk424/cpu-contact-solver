@@ -25,7 +25,7 @@ extern "C" {
 
 #define CPU_CONTACT_VERSION_MAJOR 0
 #define CPU_CONTACT_VERSION_MINOR 3
-#define CPU_CONTACT_VERSION_PATCH 0
+#define CPU_CONTACT_VERSION_PATCH 3
 
 enum {
   CPU_CONTACT_OK = 0,
@@ -60,6 +60,7 @@ typedef struct CpuContactParam {
   double stitch_stiffness;
   double contact_gap;
   double gravity[3];
+  int32_t contact_self; /* 0 = STATIC only; 1 = STATIC + SHELL self */
 } CpuContactParam;
 
 typedef struct CpuContactReport {

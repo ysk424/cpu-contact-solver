@@ -67,6 +67,24 @@ bool share_vertex(int32_t a0, int32_t a1, int32_t a2, int32_t b0, int32_t b1,
          a2 == b0 || a2 == b1 || a2 == b2;
 }
 
+Vec3 tri_barycentric(Vec3 p, Vec3 a, Vec3 b, Vec3 c) {
+  const Vec3 v0 = b - a;
+  const Vec3 v1 = c - a;
+  const Vec3 v2 = p - a;
+  const double d00 = dot(v0, v0);
+  const double d01 = dot(v0, v1);
+  const double d11 = dot(v1, v1);
+  const double d20 = dot(v2, v0);
+  const double d21 = dot(v2, v1);
+  const double denom = d00 * d11 - d01 * d01;
+  if (!(std::fabs(denom) > 1.0e-18)) {
+    return {1.0, 0.0, 0.0};
+  }
+  const double v = (d11 * d20 - d01 * d21) / denom;
+  const double w = (d00 * d21 - d01 * d20) / denom;
+  return {1.0 - v - w, v, w};
+}
+
 bool edge_in_tri(int32_t e0, int32_t e1, int32_t t0, int32_t t1, int32_t t2) {
   return e0 == t0 || e0 == t1 || e0 == t2 || e1 == t0 || e1 == t1 || e1 == t2;
 }
@@ -297,16 +315,41 @@ void orient_static(Session *s, bool force = false) {
   if (nsf == 0) {
     return;
   }
-  Vec3 com = {0.0, 0.0, 0.0};
+  const int32_t nsv = static_cast<int32_t>(s->static_verts.size() / 3);
   const int32_t nv = static_cast<int32_t>(s->rest.size() / 3);
-  if (nv == 0) {
+  if (nv == 0 || nsv == 0) {
     s->static_n.assign(static_cast<size_t>(nsf), {0.0, 1.0, 0.0});
     return;
   }
+  Vec3 cloth_com = {0.0, 0.0, 0.0};
+  const double *cloth_xyz =
+      s->curr.empty() ? s->rest.data() : s->curr.data();
   for (int32_t i = 0; i < nv; ++i) {
-    com += load(s->rest.data(), i);
+    cloth_com += load(cloth_xyz, i);
   }
-  com = com * (1.0 / static_cast<double>(nv));
+  cloth_com = cloth_com * (1.0 / static_cast<double>(nv));
+  Vec3 body_com = {0.0, 0.0, 0.0};
+  Vec3 bmin = load(s->static_verts.data(), 0);
+  Vec3 bmax = bmin;
+  for (int32_t i = 0; i < nsv; ++i) {
+    const Vec3 p = load(s->static_verts.data(), i);
+    body_com += p;
+    bmin.x = std::min(bmin.x, p.x);
+    bmin.y = std::min(bmin.y, p.y);
+    bmin.z = std::min(bmin.z, p.z);
+    bmax.x = std::max(bmax.x, p.x);
+    bmax.y = std::max(bmax.y, p.y);
+    bmax.z = std::max(bmax.z, p.z);
+  }
+  body_com = body_com * (1.0 / static_cast<double>(nsv));
+  // Worn garment: cloth COM sits inside the body AABB, so "toward cloth"
+  // would flip STATIC normals inward and suck the cloth through the skin.
+  // Drape-on-floor / sheet-on-sphere: cloth COM is outside, keep the old
+  // "face the cloth" rule so a one-sided floor still points up.
+  const bool worn =
+      cloth_com.x >= bmin.x && cloth_com.x <= bmax.x &&
+      cloth_com.y >= bmin.y && cloth_com.y <= bmax.y &&
+      cloth_com.z >= bmin.z && cloth_com.z <= bmax.z;
   s->static_n.resize(static_cast<size_t>(nsf));
   for (int32_t t = 0; t < nsf; ++t) {
     const int32_t *f = s->static_faces.data() + 3 * t;
@@ -321,7 +364,8 @@ void orient_static(Session *s, bool force = false) {
     }
     n = n * (1.0 / ln);
     const Vec3 fc = (a + b + c) * (1.0 / 3.0);
-    if (dot(n, com - fc) < 0.0) {
+    const Vec3 aim = worn ? (fc - body_com) : (cloth_com - fc);
+    if (dot(n, aim) < 0.0) {
       n = n * -1.0;
     }
     s->static_n[static_cast<size_t>(t)] = n;
@@ -341,6 +385,60 @@ void combined_mesh(const Session *s, const double *shell_xyz,
   *n_shell_faces = static_cast<int32_t>(s->faces.size() / 3);
 }
 
+void apply_static_carry(Session *s, std::vector<double> &xyz) {
+  if (!s->carry_pending) {
+    return;
+  }
+  s->carry_pending = false;
+  if (s->static_prev.size() != s->static_verts.size() ||
+      s->static_faces.empty()) {
+    return;
+  }
+  const int32_t n_shell = static_cast<int32_t>(xyz.size() / 3);
+  const int32_t nsf = static_cast<int32_t>(s->static_faces.size() / 3);
+  const double gap = std::max(s->param.contact_gap, 1.0e-6);
+  const double band = std::max(0.02, 20.0 * gap);
+  HashGrid grid;
+  build_tri_grid(s->static_verts.data(), s->static_faces.data(), nsf, band,
+                 &grid);
+  std::vector<int32_t> near;
+  for (int32_t i = 0; i < n_shell; ++i) {
+    const Vec3 p = load(xyz.data(), i);
+    const Vec3 mn = {p.x - band, p.y - band, p.z - band};
+    const Vec3 mx = {p.x + band, p.y + band, p.z + band};
+    grid.query_aabb(mn, mx, near);
+    double best = band;
+    Vec3 du = {0.0, 0.0, 0.0};
+    bool hit = false;
+    for (int32_t t : near) {
+      if (t < 0 || t >= nsf) {
+        continue;
+      }
+      const int32_t *f = s->static_faces.data() + 3 * t;
+      const Vec3 a = load(s->static_verts.data(), f[0]);
+      const Vec3 b = load(s->static_verts.data(), f[1]);
+      const Vec3 c = load(s->static_verts.data(), f[2]);
+      Vec3 n{};
+      double sd = 0.0;
+      const Vec3 q = closest_on_triangle(p, a, b, c, &n, &sd);
+      const double dist = length(p - q);
+      if (dist > best) {
+        continue;
+      }
+      best = dist;
+      const Vec3 bw = tri_barycentric(q, a, b, c);
+      const Vec3 a0 = load(s->static_prev.data(), f[0]);
+      const Vec3 b0 = load(s->static_prev.data(), f[1]);
+      const Vec3 c0 = load(s->static_prev.data(), f[2]);
+      du = (a - a0) * bw.x + (b - b0) * bw.y + (c - c0) * bw.z;
+      hit = true;
+    }
+    if (hit) {
+      store(xyz.data(), i, p + du);
+    }
+  }
+}
+
 void contact_project(Session *s, std::vector<double> &xyz) {
   const int32_t n_shell = static_cast<int32_t>(xyz.size() / 3);
   const int32_t n_sf = static_cast<int32_t>(s->faces.size() / 3);
@@ -348,13 +446,16 @@ void contact_project(Session *s, std::vector<double> &xyz) {
     return;
   }
   const double gap = std::max(s->param.contact_gap, 1.0e-6);
+  const double band = std::max(0.02, 20.0 * gap);
+  const double max_push = std::max(5.0 * gap, 0.005);
+  const bool self_on = s->param.contact_self != 0;
   std::vector<double> all_v;
   std::vector<int32_t> all_f;
   int32_t n_shell_faces = 0;
   combined_mesh(s, xyz.data(), &all_v, &all_f, &n_shell_faces);
   const int32_t n_all_f = static_cast<int32_t>(all_f.size() / 3);
   HashGrid grid;
-  build_tri_grid(all_v.data(), all_f.data(), n_all_f, gap, &grid);
+  build_tri_grid(all_v.data(), all_f.data(), n_all_f, band, &grid);
 
   std::vector<Vec3> acc(static_cast<size_t>(n_shell), {0.0, 0.0, 0.0});
   std::vector<int> cnt(static_cast<size_t>(n_shell), 0);
@@ -363,6 +464,10 @@ void contact_project(Session *s, std::vector<double> &xyz) {
     if (i < 0 || i >= n_shell) {
       return;
     }
+    const double plen = length(d);
+    if (plen > max_push && plen > 1.0e-18) {
+      d = d * (max_push / plen);
+    }
     acc[static_cast<size_t>(i)] += d;
     cnt[static_cast<size_t>(i)] += 1;
   };
@@ -370,8 +475,8 @@ void contact_project(Session *s, std::vector<double> &xyz) {
   std::vector<int32_t> near;
   for (int32_t i = 0; i < n_shell; ++i) {
     const Vec3 p = load(xyz.data(), i);
-    const Vec3 mn = {p.x - gap, p.y - gap, p.z - gap};
-    const Vec3 mx = {p.x + gap, p.y + gap, p.z + gap};
+    const Vec3 mn = {p.x - band, p.y - band, p.z - band};
+    const Vec3 mx = {p.x + band, p.y + band, p.z + band};
     grid.query_aabb(mn, mx, near);
     for (int32_t t : near) {
       const int32_t *f = all_f.data() + 3 * t;
@@ -379,6 +484,9 @@ void contact_project(Session *s, std::vector<double> &xyz) {
         continue;
       }
       const bool is_static = t >= n_sf;
+      if (!is_static && !self_on) {
+        continue;
+      }
       if (!is_static) {
         bool ring = false;
         for (int k = 0; k < 3; ++k) {
@@ -402,32 +510,39 @@ void contact_project(Session *s, std::vector<double> &xyz) {
       Vec3 n{};
       double sd = 0.0;
       const Vec3 q = closest_on_triangle(p, a, b, c, &n, &sd);
+      const Vec3 dlt = p - q;
+      const double dist = length(dlt);
+      // Closed colliders have back-faces whose interior projection is the
+      // far side of the body. Those would pull a surrounding garment through
+      // the interior. Only act near this triangle.
+      if (dist > band) {
+        continue;
+      }
       if (is_static) {
         const int32_t st = t - n_sf;
         Vec3 ns = (st >= 0 && st < static_cast<int32_t>(s->static_n.size()))
-                      ? s->static_n[static_cast<size_t>(st)]
+                      ? s->static_n[static_cast<size_t>(t - n_sf)]
                       : n;
         const double sdo = dot(p - a, ns);
-        const Vec3 dlt = p - q;
-        const double dist = length(dlt);
         const bool interior =
             std::abs(std::abs(sdo) - dist) <= 1.0e-8 * std::max(1.0, dist);
+        Vec3 corr = {0.0, 0.0, 0.0};
         if (interior) {
-          if (sdo >= gap) {
-            continue;
+          if (sdo < gap) {
+            corr = ns * (gap - sdo);
           }
-          add(i, ns * (gap - sdo));
         } else if (dist < gap && dist > 1.0e-12) {
-          add(i, dlt * ((gap - dist) / dist));
+          corr = dlt * ((gap - dist) / dist);
+        }
+        if (length2(corr) > 0.0) {
+          add(i, corr);
         }
         continue;
       }
-      const Vec3 d = p - q;
-      const double dist = length(d);
       if (dist >= gap) {
         continue;
       }
-      Vec3 dir = dist > 1.0e-12 ? d * (1.0 / dist) : n;
+      Vec3 dir = dist > 1.0e-12 ? dlt * (1.0 / dist) : n;
       if (length2(dir) < 1.0e-16) {
         continue;
       }
@@ -435,6 +550,7 @@ void contact_project(Session *s, std::vector<double> &xyz) {
     }
   }
 
+  if (self_on) {
   for (const EdgeRef &e : s->shell_edges) {
     const Vec3 p1 = load(xyz.data(), e.a);
     const Vec3 q1 = load(xyz.data(), e.b);
@@ -468,6 +584,7 @@ void contact_project(Session *s, std::vector<double> &xyz) {
         add(e.b, dir * push);
       }
     }
+  }
   }
 
   for (int32_t i = 0; i < n_shell; ++i) {
@@ -617,7 +734,7 @@ void rebuild_topology(Session *s) {
     const Vec3 e2 = p2 - p0;
     const Vec3 nrm = cross(e1, e2);
     const double area = 0.5 * length(nrm);
-    if (!(area > 1.0e-16)) {
+    if (!(area > 1.0e-10)) {
       continue;
     }
     // PPF compute_inv_rest: 3D edges in the tangent plane, then optional
@@ -888,6 +1005,14 @@ int step_frames(Session *s, int32_t n_frames, CpuContactReport *report) {
       Vec3 g = {s->param.gravity[0], s->param.gravity[1], s->param.gravity[2]};
       store(y.data(), i, x + v * dt + g * (dt * dt));
     }
+    if (s->carry_pending) {
+      std::vector<double> before = s->curr;
+      apply_static_carry(s, s->curr);
+      for (size_t k = 0; k < y.size(); ++k) {
+        y[k] += s->curr[k] - before[k];
+      }
+      orient_static(s, true);
+    }
     std::vector<double> x_pd = s->curr;
     pd_step(s, y, x_pd);
     for (double &c : x_pd) {
@@ -922,10 +1047,13 @@ int step_frames(Session *s, int32_t n_frames, CpuContactReport *report) {
     const int32_t n1 = count_intersections(s, x_try.data());
     // Clean start: refuse a new intersection. Already-intersecting
     // garments (worn clothes) still advance after contact.
-    if (n0 == 0 && n1 > 0) {
+    // If STATIC just moved, the collider may have entered the cloth;
+    // rejecting would leave the garment behind the body.
+    if (n0 == 0 && n1 > 0 && !s->static_moved) {
       rejected += 1;
       continue;
     }
+    s->static_moved = false;
     s->prev.swap(s->curr);
     s->curr.swap(x_try);
     s->time += dt;
@@ -960,7 +1088,10 @@ int update_static(Session *s, const double *verts, int32_t n_verts) {
       return CPU_CONTACT_ERR_ARG;
     }
   }
+  s->static_prev = s->static_verts;
   s->static_verts.assign(verts, verts + static_cast<size_t>(n_verts) * 3);
+  s->static_moved = true;
+  s->carry_pending = true;
   orient_static(s, true);
   clear_error(s);
   return CPU_CONTACT_OK;

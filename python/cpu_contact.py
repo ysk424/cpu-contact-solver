@@ -26,6 +26,7 @@ class CpuContactParam(ctypes.Structure):
         ("stitch_stiffness", ctypes.c_double),
         ("contact_gap", ctypes.c_double),
         ("gravity", ctypes.c_double * 3),
+        ("contact_self", ctypes.c_int32),
     ]
 
 
